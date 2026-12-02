@@ -6,7 +6,9 @@
 AudioStream::~AudioStream() { close(); }
 
 void AudioStream::open(const std::string &path) {
-  close();
+  if (file) {
+    close();
+  }
 
   file = fopen(path.c_str(), "rb");
   if (!file) {
@@ -24,24 +26,22 @@ void AudioStream::open(const std::string &path) {
 
   char chunkName[5] = {};
   uint32_t chunkSize;
-  while (fread(&chunkName, 4, 1, file) &&
-         fread(&chunkSize, 4, 1, file)) {
+  while (fread(&chunkName, 4, 1, file) && fread(&chunkSize, 4, 1, file)) {
     off_t chunkEnd = ftello(file) + chunkSize + (chunkSize & 1);
 
     // Format Chunk
     if (std::strcmp(chunkName, "fmt ") == 0) {
-      uint16_t pcmFlags = readU16(file);   // 2 bytes - PcmFlags
-      channels = readU16(file);            // 2 bytes - Channel Count
-      sampleRate = readU32(file);          // 4 bytes - SampleRate
-      uint32_t byteRate = readU32(file);   // 4 bytes - ByteRate
-      blockAlign = readU16(file);          // 2 bytes - BlockAlign
-      bitsPerSample = readU16(file);       // 2 bytes - BitDepth
+      uint16_t pcmFlags = readU16(file); // 2 bytes - PcmFlags
+      channels = readU16(file);          // 2 bytes - Channel Count
+      sampleRate = readU32(file);        // 4 bytes - SampleRate
+      uint32_t byteRate = readU32(file); // 4 bytes - ByteRate
+      blockAlign = readU16(file);        // 2 bytes - BlockAlign
+      bitsPerSample = readU16(file);     // 2 bytes - BitDepth
 
       isFloatData = pcmFlags == 3;
 
       if (chunkSize != 16) {
-        uint16_t extensionSize =
-            readU16(file); // 2 bytes - Extension Size
+        uint16_t extensionSize = readU16(file); // 2 bytes - Extension Size
 
         // Wave Format Extensible
         if (pcmFlags == 65534) {
@@ -69,7 +69,7 @@ void AudioStream::open(const std::string &path) {
 
       // Normalization scale
       float maxValue = 1u << (bitsPerSample - 1);
-      normalizationScale = 1.0f / (1.0 + maxValue);
+      normalizationScale = 1.0f / maxValue;
 
       frameData.reserve(STREAM_CHUNK_FRAMES);
       return;
@@ -90,9 +90,7 @@ void AudioStream::close() {
 
 void AudioStream::seek(uint32_t frame) {
   currentFrame = std::min(frame, totalFrames);
-  fseeko(file,
-         dataOffset + (off_t)currentFrame * blockAlign,
-         SEEK_SET);
+  fseeko(file, dataOffset + (off_t)currentFrame * blockAlign, SEEK_SET);
 }
 
 const std::vector<float> &AudioStream::readFrames(size_t frames) {
@@ -104,8 +102,7 @@ const std::vector<float> &AudioStream::readFrames(size_t frames) {
   size_t framesRead = 0;
 
   if (isFloatData) {
-    framesRead =
-        fread(frameData.data(), sizeof(float), frames, file);
+    framesRead = fread(frameData.data(), sizeof(float), frames, file);
   } else {
     uint8_t rawBytes[4096];
     size_t bytesPerSample = blockAlign;
